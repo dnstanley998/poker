@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Private Hold'em Poker</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="landing">
+    <div class="landing-card">
+      <div class="logo">
+        <h1>♠️ Private Hold'em</h1>
+        <p>Invite-only Texas Hold'em poker</p>
+      </div>
+      
+      <form id="game-form">
+        <div class="form-group">
+          <label for="nickname">Your Nickname</label>
+          <input type="text" id="nickname" placeholder="Enter your name" maxlength="20" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="game-options">Action</label>
+          <div class="btn-group" style="margin-top: 0;">
+            <button type="button" id="create-btn" class="btn btn-primary" style="flex: 1;">Create Table</button>
+            <button type="button" id="join-btn" class="btn btn-secondary" style="flex: 1;">Join Table</button>
+          </div>
+        </div>
+        
+        <div class="form-group join-code-input" id="join-code-group">
+          <label for="invite-code">Invite Code</label>
+          <input type="text" id="invite-code" placeholder="Enter invite code" maxlength="8">
+        </div>
+        
+        <button type="submit" id="action-btn" class="btn btn-primary btn-full hidden">Go</button>
+        
+        <div class="error-message" id="error-message"></div>
+      </form>
+      
+      <div class="invite-display" id="invite-display">
+        <p>Your table is ready!</p>
+        <code id="invite-code-display"></code>
+        <p>Share this code with friends</p>
+        <button class="btn btn-secondary btn-full" id="copy-code-btn">Copy Invite Link</button>
+        <button class="btn btn-primary btn-full mt-2" id="go-to-table-btn">Go to Table</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/websocket.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    // Landing page logic
+    document.addEventListener('DOMContentLoaded', () => {
+      const nicknameInput = document.getElementById('nickname');
+      const createBtn = document.getElementById('create-btn');
+      const joinBtn = document.getElementById('join-btn');
+      const joinCodeGroup = document.getElementById('join-code-group');
+      const actionBtn = document.getElementById('action-btn');
+      const actionLabel = document.querySelector('#game-options label');
+      const errorMessage = document.getElementById('error-message');
+      const inviteDisplay = document.getElementById('invite-display');
+      const inviteCodeDisplay = document.getElementById('invite-code-display');
+      const copyCodeBtn = document.getElementById('copy-code-btn');
+      const goToTableBtn = document.getElementById('go-to-table-btn');
+      
+      let action = 'create';
+      let currentTableId = null;
+      
+      createBtn.addEventListener('click', () => {
+        action = 'create';
+        createBtn.classList.add('btn-primary');
+        createBtn.classList.remove('btn-secondary');
+        joinBtn.classList.add('btn-secondary');
+        joinBtn.classList.remove('btn-primary');
+        joinCodeGroup.classList.remove('show');
+        actionBtn.classList.add('hidden');
+        inviteDisplay.classList.remove('show');
+        errorMessage.classList.remove('show');
+      });
+      
+      joinBtn.addEventListener('click', () => {
+        action = 'join';
+        joinBtn.classList.add('btn-primary');
+        joinBtn.classList.remove('btn-secondary');
+        createBtn.classList.add('btn-secondary');
+        createBtn.classList.remove('btn-primary');
+        joinCodeGroup.classList.add('show');
+        actionBtn.classList.remove('hidden');
+        actionBtn.textContent = 'Join';
+        errorMessage.classList.remove('show');
+      });
+      
+      document.getElementById('game-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errorMessage.classList.remove('show');
+        
+        const nickname = nicknameInput.value.trim();
+        if (!nickname) {
+          showError('Please enter your nickname');
+          return;
+        }
+        
+        if (action === 'create') {
+          // Create table
+          try {
+            const result = await wsClient.createTable(nickname);
+            currentTableId = result.tableId;
+            
+            // Show invite display
+            document.getElementById('game-form').classList.add('hidden');
+            inviteCodeDisplay.textContent = result.inviteCode;
+            inviteDisplay.classList.add('show');
+            window.sessionStorage.setItem('poker_userId', result.userId);
+            window.sessionStorage.setItem('poker_playerId', result.playerId);
+            window.sessionStorage.setItem('poker_tableId', result.tableId);
+          } catch (error) {
+            showError(error.message);
+          }
+        } else {
+          // Join table
+          const inviteCode = document.getElementById('invite-code').value.trim().toUpperCase();
+          if (!inviteCode) {
+            showError('Please enter invite code');
+            return;
+          }
+          
+          try {
+            const result = await wsClient.joinTable(inviteCode, nickname);
+            window.sessionStorage.setItem('poker_userId', result.userId);
+            window.sessionStorage.setItem('poker_playerId', result.playerId);
+            window.sessionStorage.setItem('poker_tableId', result.tableId);
+            window.sessionStorage.setItem('poker_sessionId', result.sessionId);
+            
+            // Redirect to lobby
+            window.location.href = '/lobby.html';
+          } catch (error) {
+            showError(error.message);
+          }
+        }
+      });
+      
+      copyCodeBtn.addEventListener('click', () => {
+        const link = window.location.origin + '/lobby.html?table=' + currentTableId;
+        navigator.clipboard.writeText(link).then(() => {
+          copyCodeBtn.textContent = 'Copied!';
+          setTimeout(() => copyCodeBtn.textContent = 'Copy Invite Link', 2000);
+        });
+      });
+      
+      goToTableBtn.addEventListener('click', () => {
+        window.location.href = '/lobby.html?table=' + currentTableId;
+      });
+      
+      function showError(message) {
+        errorMessage.textContent = message;
+        errorMessage.classList.add('show');
+      }
+    });
+  </script>
+</body>
+</html>

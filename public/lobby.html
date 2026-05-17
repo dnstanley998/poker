@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poker Lobby</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="lobby-header">
+    <div class="lobby-header-content">
+      <div class="lobby-title">
+        <h2 id="table-name">Loading...</h2>
+        <div class="invite-code">Invite Code: <code id="invite-code">...</code></div>
+      </div>
+      <div class="invite-actions">
+        <button class="btn btn-secondary" id="copy-link-btn">Copy Invite Link</button>
+        <button class="btn btn-secondary" id="invite-link-btn">Share Link</button>
+      </div>
+    </div>
+  </header>
+  
+  <main class="lobby-main">
+    <div class="game-area">
+      <div class="players-section">
+        <h3 class="section-title">Players (<span id="player-count">0</span>/9)</h3>
+        <ul class="player-list" id="player-list">
+          <li class="player-item">
+            <div class="player-info">
+              <span class="seat-number">1</span>
+              <span class="player-name">Waiting...</span>
+            </div>
+            <span class="player-chips">-</span>
+          </li>
+        </ul>
+        
+        <div class="lobby-controls" id="host-controls" style="display: none;">
+          <button class="btn btn-primary" id="start-game-btn">Start Game</button>
+          
+          <div class="credits-form">
+            <select id="chip-player" style="padding: 8px; background: var(--bg-dark); color: var(--text-primary); border: 1px solid var(--gold-dark); border-radius: 4px;">
+              <option value="">Select player</option>
+            </select>
+            <input type="number" id="chip-amount" placeholder="Amount" value="1000">
+            <button class="btn btn-primary" id="add-chips-btn">Add Chips</button>
+          </div>
+        </div>
+      </div>
+      
+      <div class="spectators-section" id="spectators-section" style="display: none;">
+        <h3 class="section-title">Spectators</h3>
+        <ul class="spectator-list" id="spectator-list"></ul>
+      </div>
+      
+      <button class="btn btn-secondary" id="leave-btn">Leave Table</button>
+      <button class="btn btn-primary" id="play-btn" style="display: none;">Go to Table</button>
+    </div>
+    
+    <aside class="chat-section">
+      <h3 class="section-title">Chat</h3>
+      <div class="chat-messages" id="chat-messages"></div>
+      <form class="chat-form" id="chat-form">
+        <input type="text" id="chat-input" placeholder="Type a message..." maxlength="500">
+        <button type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </aside>
+  </main>
+
+  <script src="js/websocket.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      const userId = window.sessionStorage.getItem('poker_userId');
+      const playerId = window.sessionStorage.getItem('poker_playerId');
+      const tableId = window.sessionStorage.getItem('poker_tableId');
+      const sessionId = window.sessionStorage.getItem('poker_sessionId');
+      
+      // Check if user has session
+      if (!tableId || !playerId) {
+        window.location.href = '/index.html';
+        return;
+      }
+      
+      const tableNameEl = document.getElementById('table-name');
+      const inviteCodeEl = document.getElementById('invite-code');
+      const playerListEl = document.getElementById('player-list');
+      const playerCountEl = document.getElementById('player-count');
+      const hostControlsEl = document.getElementById('host-controls');
+      const playBtn = document.getElementById('play-btn');
+      const chatMessagesEl = document.getElementById('chat-messages');
+      const chatForm = document.getElementById('chat-form');
+      const chatInput = document.getElementById('chat-input');
+      const leaveBtn = document.getElementById('leave-btn');
+      
+      // Get initial state
+      try {
+        const state = await wsClient.getTableState(tableId, playerId);
+        if (!state.table) {
+          window.location.href = '/index.html';
+          return;
+        }
+        
+        tableNameEl.textContent = state.table.name;
+        inviteCodeEl.textContent = state.table.table_id;
+        
+        // Check if host (for controls and play button)
+        const isHost = state.table.host_id === userId;
+        if (isHost) {
+          hostControlsEl.style.display = 'flex';
+          playBtn.style.display = 'inline-block';
+        }
+        
+        // Update players
+        updatePlayers(state.players, isHost);
+        
+        // Update chat
+        updateChat(state.chatMessages);
+      } catch (error) {
+        console.error('Error loading table:', error);
+        window.location.href = '/index.html';
+        return;
+      }
+      
+      // WebSocket event handlers
+      wsClient.on('TABLE_STATE_UPDATE', (data) => {
+        const isHost = data.table.host_id === userId;
+        updatePlayers(data.players, isHost);
+      });
+      
+      wsClient.on('PLAYER_JOINED', (data) => {
+        updatePlayers(data.players, wsClient.isHost);
+      });
+      
+      wsClient.on('CHAT_MESSAGE', (data) => {
+        addChatMessage(data.senderName, data.message, data.timestamp);
+      });
+      
+      wsClient.on('CREDIT_UPDATE', (data) => {
+        wsClient.getTableState(tableId, playerId).then(state => {
+          updatePlayers(state.players, state.table.host_id === userId);
+        });
+      });
+      
+      wsClient.on('PLAYER_LEFT', () => {
+        wsClient.getTableState(tableId, playerId).then(state => {
+          updatePlayers(state.players, state.table.host_id === userId);
+        });
+      });
+      
+      // Connect to WebSocket
+      wsClient.connect();
+      
+      function updatePlayers(players, isHost) {
+        playerListEl.innerHTML = '';
+        
+        for (let i = 0; i < 9; i++) {
+          const player = players.find(p => p.seatNumber === i);
+          
+          const li = document.createElement('li');
+          li.className = 'player-item';
+          
+          if (player) {
+            li.innerHTML = `
+              <div class="player-info">
+                <span class="seat-number">${player.seatNumber}</span>
+                <span class="player-name">${player.nickname}${player.playerId === playerId ? ' (You)' : ''}</span>
+                <span class="player-status ${player.status === 'seated' ? 'active' : player.status}">${player.status}</span>
+              </div>
+              <span class="player-chips">${player.chipBalance}</span>
+            `;
+            
+            // Update chip select for host
+            if (isHost) {
+              const select = document.getElementById('chip-player');
+              const option = document.createElement('option');
+              option.value = player.playerId;
+              option.textContent = player.nickname;
+              select.appendChild(option);
+            }
+          } else {
+            li.innerHTML = `
+              <div class="player-info">
+                <span class="seat-number">${i}</span>
+                <span class="player-name" style="color: var(--text-secondary);">Empty</span>
+              </div>
+              <span class="player-chips">-</span>
+            `;
+          }
+          
+          playerListEl.appendChild(li);
+        }
+        
+        playerCountEl.textContent = players.filter(p => p.status !== 'spectator').length;
+      }
+      
+      function updateChat(messages) {
+        chatMessagesEl.innerHTML = '';
+        for (const msg of messages) {
+          addChatMessage(msg.sender_name, msg.message, msg.timestamp);
+        }
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+      
+      function addChatMessage(sender, text, timestamp) {
+        const div = document.createElement('div');
+        div.className = 'chat-message';
+        
+        const time = new Date(timestamp).toLocaleTimeString();
+        div.innerHTML = `<span class="sender">${sender}:</span> <span class="text">${text}</span><span class="time">${time}</span>`;
+        
+        chatMessagesEl.appendChild(div);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+      
+      // Event handlers
+      document.getElementById('copy-link-btn').addEventListener('click', () => {
+        const link = window.location.origin + '/lobby.html?table=' + tableId;
+        navigator.clipboard.writeText(link).then(() => {
+          document.getElementById('copy-link-btn').textContent = 'Copied!';
+          setTimeout(() => document.getElementById('copy-link-btn').textContent = 'Copy Invite Link', 2000);
+        });
+      });
+      
+      document.getElementById('invite-link-btn').addEventListener('click', () => {
+        const link = window.location.origin + '/lobby.html?table=' + tableId;
+        prompt('Share this link:', link);
+      });
+      
+      document.getElementById('start-game-btn').addEventListener('click', async () => {
+        try {
+          await wsClient.sendStartGame();
+          window.location.href = '/table.html';
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+      
+      document.getElementById('add-chips-btn').addEventListener('click', async () => {
+        const playerIdSelect = document.getElementById('chip-player');
+        const amountInput = document.getElementById('chip-amount');
+        
+        const targetPlayerId = playerIdSelect.value;
+        const amount = parseInt(amountInput.value);
+        
+        if (!targetPlayerId || !amount) {
+          alert('Select player and amount');
+          return;
+        }
+        
+        try {
+          await wsClient.addCredits(targetPlayerId, amount);
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+      
+      chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const message = chatInput.value.trim();
+        if (!message) return;
+        
+        try {
+          await wsClient.sendChat(message);
+          chatInput.value = '';
+        } catch (error) {
+          alert(error.message);
+        }
+      });
+      
+      leaveBtn.addEventListener('click', async () => {
+        await wsClient.leaveTable();
+        window.sessionStorage.clear();
+        window.location.href = '/index.html';
+      });
+      
+      playBtn.addEventListener('click', () => {
+        window.location.href = '/table.html';
+      });
+    });
+  </script>
+</body>
+</html>
