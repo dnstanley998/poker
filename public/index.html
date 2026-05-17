@@ -65,35 +65,10 @@
       const copyCodeBtn = document.getElementById('copy-code-btn');
       const goToTableBtn = document.getElementById('go-to-table-btn');
       
-      let action = 'create';
+      let action = null;
       let currentTableId = null;
       
-      createBtn.addEventListener('click', () => {
-        action = 'create';
-        createBtn.classList.add('btn-primary');
-        createBtn.classList.remove('btn-secondary');
-        joinBtn.classList.add('btn-secondary');
-        joinBtn.classList.remove('btn-primary');
-        joinCodeGroup.classList.remove('show');
-        actionBtn.classList.add('hidden');
-        inviteDisplay.classList.remove('show');
-        errorMessage.classList.remove('show');
-      });
-      
-      joinBtn.addEventListener('click', () => {
-        action = 'join';
-        joinBtn.classList.add('btn-primary');
-        joinBtn.classList.remove('btn-secondary');
-        createBtn.classList.add('btn-secondary');
-        createBtn.classList.remove('btn-primary');
-        joinCodeGroup.classList.add('show');
-        actionBtn.classList.remove('hidden');
-        actionBtn.textContent = 'Join';
-        errorMessage.classList.remove('show');
-      });
-      
-      document.getElementById('game-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
+      async function handleAction() {
         errorMessage.classList.remove('show');
         
         const nickname = nicknameInput.value.trim();
@@ -118,7 +93,7 @@
           } catch (error) {
             showError(error.message);
           }
-        } else {
+        } else if (action === 'join') {
           // Join table
           const inviteCode = document.getElementById('invite-code').value.trim().toUpperCase();
           if (!inviteCode) {
